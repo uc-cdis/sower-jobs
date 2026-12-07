@@ -5,22 +5,36 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from typing import Any
-from urllib.parse import SplitResult, parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
+from metrics_report.config import BucketConfig
 from metrics_report.month import ReportMonth
 from metrics_report.reports import Report
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=timezone.utc)
+RUN_ID = "20261014T120000Z"
 SEPTEMBER = ReportMonth(2026, 9)
+# 2026-09-01T00:00:00Z and 2026-10-01T00:00:00Z in epoch seconds.
+SEPTEMBER_BOUNDS = "start=1788220800&stop=1790812800"
+BUCKET = BucketConfig(
+    name="test-bucket",
+    aws_access_key_id="test-key-id",
+    aws_secret_access_key="test-secret",  # pragma: allowlist secret
+)
 
 
 @dataclass
 class RecordedRequest:
-    """One request the fake server received."""
+    """
+    One request the fake server received.
 
-    method: str
-    path: str
-    query: list[tuple[str, str]]
+    Attributes:
+        target (str): The path and query string, as sent.
+        headers (dict[str, str]): The request headers.
+        body (Any): The parsed JSON body, or None for a `GET`.
+    """
+
+    target: str
     headers: dict[str, str]
     body: Any
 
@@ -38,7 +52,7 @@ class FakeGen3:
 
     def audit_requests(self) -> list[RecordedRequest]:
         """Return the requests sent to audit-service."""
-        return [r for r in self.requests if r.path.startswith("/log/")]
+        return [r for r in self.requests if r.target.startswith("/log/")]
 
 
 class FakeGen3Handler(BaseHTTPRequestHandler):
@@ -48,34 +62,26 @@ class FakeGen3Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         """Serve `GET /log/{category}` as audit-service does with `groupby`."""
-        url = urlsplit(self.path)
-        self._record(url, body=None)
+        self._record(body=None)
         if self.fake.audit_status != 200:
             self._respond(self.fake.audit_status, {"detail": "audit query failed"})
             return
-        category = url.path.removeprefix("/log/")
+        category = urlsplit(self.path).path.removeprefix("/log/")
         data = self.fake.audit_groups.get(category, [])
         self._respond(200, {"nextTimeStamp": None, "data": data})
 
     def do_POST(self) -> None:
         """Serve Arborist's `POST /auth/request`."""
-        url = urlsplit(self.path)
         length = int(self.headers.get("Content-Length", 0))
-        self._record(url, body=json.loads(self.rfile.read(length)))
+        self._record(body=json.loads(self.rfile.read(length)))
         self._respond(self.fake.arborist_status, {"auth": self.fake.arborist_auth})
 
     def log_message(self, format: str, *args: Any) -> None:
         """Keep test output quiet."""
 
-    def _record(self, url: SplitResult, body: Any) -> None:
+    def _record(self, body: Any) -> None:
         self.fake.requests.append(
-            RecordedRequest(
-                method=self.command,
-                path=url.path,
-                query=parse_qsl(url.query),
-                headers=dict(self.headers),
-                body=body,
-            )
+            RecordedRequest(target=self.path, headers=dict(self.headers), body=body)
         )
 
     def _respond(self, status: int, body: Any) -> None:

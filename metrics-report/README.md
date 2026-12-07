@@ -1,6 +1,6 @@
 # Metrics Report Job
 
-The `metrics-report` job writes the monthly Enhanced Metrics report files for one calendar month. It reads event counts from audit-service, writes one TSV file for each metric group, uploads the files to S3, and returns a presigned link for each file.
+The `metrics-report` job writes the monthly Enhanced Metrics report files for one calendar month. It reads event counts from audit-service, writes one TSV file for each metric group, uploads the files to S3, and returns a presigned link for each file. It needs audit-service `2026.12` or later for the `export_data` category. An older audit-service rejects the exports query with status 400.
 
 ## Report files
 
@@ -8,14 +8,16 @@ The `metrics-report` job writes the monthly Enhanced Metrics report files for on
 |---|---|---|
 | `logins_<month>.tsv` | `month`, `sub`, `idp`, `logins` | One `login` audit event. Fence records it after the user authenticates. |
 | `downloads_<month>.tsv` | `month`, `sub`, `resource`, `downloads` | One `presigned_url` audit event with `action` `download` and status `200` or `302`, which are the responses that issue a URL. A bulk DRS request is one event. |
+| `exports_<month>.tsv` | `month`, `sub`, `resource`, `destination`, `exports` | One `export_data` audit event with `type` `pfb_export`. Pelican records it after a successful PFB export. |
 
 Rules for all files:
 
 - `month` is a UTC calendar month, for example `2026-09`.
-- Each row is one user `sub` and one breakdown value. A user with no events in the month has no row.
+- Each row is one user `sub` and one value of each column between `sub` and the count. A user with no events in the month has no row.
 - The `sub` is the Fence user id. The files never contain a username. Anyone with Fence database access can map a `sub` back to a user, so treat the files as pseudonymized, not anonymous.
-- An empty `sub` holds the events with no user, such as anonymous downloads of public data.
-- `resource` holds the file's resource paths, sorted and joined with commas.
+- An empty `sub` holds the events with no user, such as anonymous downloads of public data, or exports dispatched with a client token.
+- `resource` holds the resource paths of the downloaded file or the exported records, sorted and joined with commas. An export of records from two studies is one row with both paths.
+- `destination` is where the export was sent, for example `terra`. It is empty when the dispatch named no destination, such as a download.
 - The job leaves out every `sub` in `EXCLUDED_SUBS`.
 - A month with no events gives a file with only the header line.
 
@@ -36,7 +38,7 @@ curl "https://$COMMONS/job/output?UID=$UID" -H "Authorization: Bearer $ACCESS_TO
 When the job succeeds, the `output` is one JSON object with a link for each file:
 
 ```json
-{"files": {"logins_2026-09.tsv": "https://...", "downloads_2026-09.tsv": "https://..."}}
+{"files": {"logins_2026-09.tsv": "https://...", "downloads_2026-09.tsv": "https://...", "exports_2026-09.tsv": "https://..."}}
 ```
 
 When the job fails, the `output` is `{"error": "<reason>"}`, and Sower shows the job as failed.
@@ -48,7 +50,7 @@ The links expire 1 hour after the upload. Sower deletes the job pod, and with it
 The dispatcher needs all of these:
 
 - `access` on `/sower` (service `job`), which Sower itself checks.
-- `read` on `/services/audit/login` and `/services/audit/presigned_url` (service `audit`).
+- `read` on `/services/audit/login`, `/services/audit/presigned_url`, and `/services/audit/export_data` (service `audit`).
 
 Sower's check is the same for every action. So the job asks Arborist for all of these grants before it reads any data, and fails if one is missing. Example `user.yaml`:
 

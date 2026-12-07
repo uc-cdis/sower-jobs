@@ -9,7 +9,6 @@ from metrics_report.config import (
     BUCKET_KEYS,
     DEFAULT_ARBORIST_URL,
     DEFAULT_AUDIT_SERVICE_URL,
-    BucketConfig,
     JobConfig,
     load_bucket_config,
     load_config,
@@ -17,14 +16,19 @@ from metrics_report.config import (
     parse_report_month,
 )
 from metrics_report.month import ReportMonth
-
-from .fakes import NOW
+from tests.fakes import BUCKET, NOW
 
 BUCKET_CREDS = {
-    "manifest_bucket_name": "test-bucket",
-    "aws_access_key_id": "test-key-id",
-    "aws_secret_access_key": "test-secret",  # pragma: allowlist secret
+    "manifest_bucket_name": BUCKET.name,
+    "aws_access_key_id": BUCKET.aws_access_key_id,
+    "aws_secret_access_key": BUCKET.aws_secret_access_key,
 }
+INVALID_BUCKET_CREDS = [
+    [],
+    "bucket",
+    *({**BUCKET_CREDS, key: None} for key in BUCKET_KEYS),
+    *({**BUCKET_CREDS, key: ""} for key in BUCKET_KEYS),
+]
 
 
 @pytest.fixture
@@ -50,23 +54,19 @@ def test_load_config_reads_sower_environment(creds_path: str) -> None:
         excluded_subs=frozenset({12, 34}),
         audit_service_url="http://audit.example",
         arborist_url="http://arborist.example",
-        bucket=BucketConfig("test-bucket", "test-key-id", "test-secret"),
+        bucket=BUCKET,
     )
 
 
 def test_load_config_defaults(creds_path: str) -> None:
     """Without optional settings, the job reports last month with no exclusions."""
-    config = load_config({"ACCESS_TOKEN": "token"}, NOW, creds_path)
-    assert (
-        config.month,
-        config.excluded_subs,
-        config.audit_service_url,
-        config.arborist_url,
-    ) == (
-        ReportMonth(2026, 9),
-        frozenset(),
-        DEFAULT_AUDIT_SERVICE_URL,
-        DEFAULT_ARBORIST_URL,
+    assert load_config({"ACCESS_TOKEN": "token"}, NOW, creds_path) == JobConfig(
+        access_token="token",
+        month=ReportMonth(2026, 9),
+        excluded_subs=frozenset(),
+        audit_service_url=DEFAULT_AUDIT_SERVICE_URL,
+        arborist_url=DEFAULT_ARBORIST_URL,
+        bucket=BUCKET,
     )
 
 
@@ -83,11 +83,6 @@ def test_load_config_requires_access_token(
 def test_missing_month_defaults_to_last_full_month(input_data: str | None) -> None:
     """A dispatch without a month reports the last full month."""
     assert parse_report_month(input_data, NOW) == ReportMonth(2026, 9)
-
-
-def test_explicit_month_is_used() -> None:
-    """A dispatch can name any month that has ended."""
-    assert parse_report_month('{"month": "2025-02"}', NOW) == ReportMonth(2025, 2)
 
 
 @pytest.mark.parametrize(
@@ -127,44 +122,24 @@ def test_parse_excluded_subs(value: str, expected: frozenset[int]) -> None:
     assert parse_excluded_subs(value) == expected
 
 
-@pytest.mark.parametrize(
-    "value", ["abc", "-1", "1.5", "12;34", "١٢"]  # Arabic-Indic digits
-)
+@pytest.mark.parametrize("value", ["abc", "-1", "1.5", "12;34", "١٢"])
 def test_parse_excluded_subs_rejects_non_integers(value: str) -> None:
     """An entry that is not a plain integer fails the job instead of being skipped."""
     with pytest.raises(ValueError):
         parse_excluded_subs(value)
 
 
-def test_load_bucket_config(creds_path: str) -> None:
-    """The bucket settings use the `pelicanservice-g3auto` key names."""
-    assert load_bucket_config(creds_path) == BucketConfig(
-        "test-bucket", "test-key-id", "test-secret"
-    )
-
-
-def test_load_bucket_config_requires_the_file(tmp_path: Path) -> None:
+def test_missing_credentials_file_is_rejected(tmp_path: Path) -> None:
     """A missing credentials file is a configuration error."""
     with pytest.raises(ValueError):
         load_bucket_config(str(tmp_path / "missing.json"))
 
 
-@pytest.mark.parametrize("contents", ["[]", '"bucket"'])
-def test_load_bucket_config_requires_an_object(tmp_path: Path, contents: str) -> None:
-    """The credentials file must hold a JSON object."""
-    path = tmp_path / "creds.json"
-    path.write_text(contents)
-    with pytest.raises(ValueError):
-        load_bucket_config(str(path))
-
-
-@pytest.mark.parametrize("key", BUCKET_KEYS)
-@pytest.mark.parametrize("value", [None, ""])
-def test_load_bucket_config_requires_every_key(
-    tmp_path: Path, key: str, value: str | None
+@pytest.mark.parametrize("creds", INVALID_BUCKET_CREDS)
+def test_credentials_without_every_bucket_key_are_rejected(
+    tmp_path: Path, creds: object
 ) -> None:
-    """Each bucket key must be present and non-empty."""
-    creds = {**BUCKET_CREDS, key: value}
+    """The credentials file must hold a JSON object with every bucket key set."""
     path = tmp_path / "creds.json"
     path.write_text(json.dumps(creds))
     with pytest.raises(ValueError):

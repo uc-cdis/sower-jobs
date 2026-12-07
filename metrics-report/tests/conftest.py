@@ -6,9 +6,8 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from metrics_report.config import BucketConfig, JobConfig
-
-from .fakes import SEPTEMBER, FakeGen3, FakeGen3Handler
+from metrics_report.config import JobConfig
+from tests.fakes import BUCKET, SEPTEMBER, FakeGen3, FakeGen3Handler
 
 
 @pytest.fixture
@@ -36,9 +35,5 @@ def job_config(gen3: FakeGen3) -> JobConfig:
         excluded_subs=frozenset(),
         audit_service_url=gen3.url,
         arborist_url=gen3.url,
-        bucket=BucketConfig(
-            name="test-bucket",
-            aws_access_key_id="test-key-id",
-            aws_secret_access_key="test-secret",  # pragma: allowlist secret
-        ),
+        bucket=BUCKET,
     )

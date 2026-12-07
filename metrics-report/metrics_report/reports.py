@@ -20,16 +20,16 @@ class AuditReportSpec:
     Attributes:
         name (str): File name prefix and the name of the count column.
         category (str): audit-service category to query.
-        breakdown_field (str): audit-service column grouped by, next to `sub`.
-        breakdown_column (str): Name of the breakdown column in the file.
+        breakdowns (Mapping[str, str]): audit-service columns grouped by, next
+            to `sub`, each mapped to its column name in the file. The file has
+            the columns in this order.
         filters (Mapping[str, tuple[str, ...]]): audit-service filters that
             define which events count.
     """
 
     name: str
     category: str
-    breakdown_field: str
-    breakdown_column: str
+    breakdowns: Mapping[str, str]
     filters: Mapping[str, tuple[str, ...]] = field(
         default_factory=lambda: MappingProxyType({})
     )
@@ -38,20 +38,27 @@ class AuditReportSpec:
 LOGINS = AuditReportSpec(
     name="logins",
     category="login",
-    breakdown_field="idp",
-    breakdown_column="idp",
+    breakdowns=MappingProxyType({"idp": "idp"}),
 )
 
 # 200 and 302 (`/data/download/<guid>?redirect`) are the responses that issue a URL.
 DOWNLOADS = AuditReportSpec(
     name="downloads",
     category="presigned_url",
-    breakdown_field="resource_paths",
-    breakdown_column="resource",
+    breakdowns=MappingProxyType({"resource_paths": "resource"}),
     filters=MappingProxyType({"action": ("download",), "status_code": ("200", "302")}),
 )
 
-AUDIT_REPORTS = (LOGINS, DOWNLOADS)  # TODO - add export_data here
+EXPORTS = AuditReportSpec(
+    name="exports",
+    category="export_data",
+    breakdowns=MappingProxyType(
+        {"resource_paths": "resource", "destination": "destination"}
+    ),
+    filters=MappingProxyType({"type": ("pfb_export",)}),
+)
+
+AUDIT_REPORTS = (LOGINS, DOWNLOADS, EXPORTS)
 
 
 @dataclass(frozen=True)
@@ -96,7 +103,7 @@ def fetch_audit_report(
     groups = audit.fetch_grouped_counts(
         spec.category,
         month,
-        groupby=("sub", spec.breakdown_field),
+        groupby=("sub", *spec.breakdowns),
         filters=spec.filters,
     )
     return build_audit_report(spec, month, groups, excluded_subs)
@@ -111,9 +118,9 @@ def build_audit_report(
     """
     Turn audit-service groups into report rows.
 
-    The result has one row per user (sub) and breakdown value, with the event count.
-    Events with no `sub` (anonymous) are kept in an empty `sub` row.
-    Rows are sorted by `sub`, with the empty `sub` last, then by breakdown.
+    The result has one row per user (sub) and set of breakdown values, with the
+    event count. Events with no `sub` (anonymous) are kept in an empty `sub` row.
+    Rows are sorted by `sub`, with the empty `sub` last, then by breakdowns.
 
     Args:
         spec (AuditReportSpec): The report to build.
@@ -130,19 +137,20 @@ def build_audit_report(
         sub = group["sub"]
         if sub is not None and sub in excluded_subs:
             continue
-        counts[(sub, _breakdown_text(group[spec.breakdown_field]))] += group["count"]
+        breakdowns = tuple(_breakdown_text(group[f]) for f in spec.breakdowns)
+        counts[(sub, breakdowns)] += group["count"]
 
     ordered = sorted(
         counts.items(),
         key=lambda item: (item[0][0] is None, item[0][0] or 0, item[0][1]),
     )
     rows = tuple(
-        (month.label, "" if sub is None else str(sub), breakdown, str(count))
-        for (sub, breakdown), count in ordered
+        (month.label, "" if sub is None else str(sub), *breakdowns, str(count))
+        for (sub, breakdowns), count in ordered
     )
     return Report(
         filename=f"{spec.name}_{month.label}.tsv",
-        columns=("month", "sub", spec.breakdown_column, spec.name),
+        columns=("month", "sub", *spec.breakdowns.values(), spec.name),
         rows=rows,
     )
 

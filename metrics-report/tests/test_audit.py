@@ -4,11 +4,7 @@ import pytest
 import requests
 
 from metrics_report.audit import AuditClient, AuditServiceError
-
-from .fakes import SEPTEMBER, FakeGen3
-
-SEPTEMBER_START = "1788220800"  # 2026-09-01T00:00:00Z
-OCTOBER_START = "1790812800"  # 2026-10-01T00:00:00Z
+from tests.fakes import SEPTEMBER, SEPTEMBER_BOUNDS, FakeGen3
 
 
 @pytest.fixture
@@ -17,55 +13,32 @@ def client(gen3: FakeGen3) -> AuditClient:
     return AuditClient(requests.Session(), gen3.url, "token")
 
 
-def test_query_covers_the_month_in_utc(client: AuditClient, gen3: FakeGen3) -> None:
-    """`start` and `stop` are the month's UTC bounds, in epoch seconds."""
-    client.fetch_grouped_counts("login", SEPTEMBER, groupby=["sub"], filters={})
-    query = gen3.audit_requests()[0].query
-    assert (dict(query)["start"], dict(query)["stop"]) == (
-        SEPTEMBER_START,
-        OCTOBER_START,
-    )
-
-
-def test_groupby_and_filters_repeat_query_params(
+def test_query_sends_month_groupby_filters_and_token(
     client: AuditClient, gen3: FakeGen3
 ) -> None:
-    """Each groupby column and filter value is its own query parameter."""
+    """The query has the month's UTC bounds, each groupby and filter value, and the token."""
     client.fetch_grouped_counts(
         "presigned_url",
         SEPTEMBER,
         groupby=["sub", "resource_paths"],
         filters={"action": ["download"], "status_code": ["200", "302"]},
     )
-    request = gen3.audit_requests()[0]
-    assert (request.path, request.query[2:]) == (
-        "/log/presigned_url",
-        [
-            ("groupby", "sub"),
-            ("groupby", "resource_paths"),
-            ("action", "download"),
-            ("status_code", "200"),
-            ("status_code", "302"),
-        ],
+    (request,) = gen3.audit_requests()
+    assert (request.target, request.headers["Authorization"]) == (
+        f"/log/presigned_url?{SEPTEMBER_BOUNDS}&groupby=sub&groupby=resource_paths"
+        "&action=download&status_code=200&status_code=302",
+        "Bearer token",
     )
-
-
-def test_query_sends_the_dispatchers_token(client: AuditClient, gen3: FakeGen3) -> None:
-    """audit-service authorizes the query with the dispatcher's token."""
-    client.fetch_grouped_counts("login", SEPTEMBER, groupby=["sub"], filters={})
-    assert gen3.audit_requests()[0].headers["Authorization"] == "Bearer token"
 
 
 def test_returns_the_groups(client: AuditClient, gen3: FakeGen3) -> None:
     """The client returns audit-service's groups unchanged."""
     groups = [{"sub": 1, "idp": "ras", "count": 3}]
     gen3.audit_groups["login"] = groups
-    assert (
-        client.fetch_grouped_counts(
-            "login", SEPTEMBER, groupby=["sub", "idp"], filters={}
-        )
-        == groups
+    result = client.fetch_grouped_counts(
+        "login", SEPTEMBER, groupby=["sub", "idp"], filters={}
     )
+    assert result == groups
 
 
 @pytest.mark.parametrize("status", [400, 403, 500])
