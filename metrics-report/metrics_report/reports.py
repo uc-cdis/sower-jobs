@@ -157,13 +157,8 @@ def build_audit_report(
 
 def _breakdown_text(value: Any) -> str:
     """
-    TODO: this is in place to support files that requre multiple resource paths.
-    DO we need to support this?
-
-    If breakdowns ara a list (like multple resource_paths) then merge so a download
-    protected by several resources counts once.
-
-    E.g `resource_paths` `["/b", "/a"]` and `["/a", "/b"]` will be in same breakdown.
+    Return the cell text. Lists are sorted and deduplicated since Fence does not
+    sort `resource_paths` and audit-service groups by the whole list.
     """
     if value is None:
         return ""

@@ -7,7 +7,7 @@ The `metrics-report` job writes the monthly Enhanced Metrics report files for on
 | File | Columns | What one event is |
 |---|---|---|
 | `logins_<month>.tsv` | `month`, `sub`, `idp`, `logins` | One `login` audit event. Fence records it after the user authenticates. |
-| `downloads_<month>.tsv` | `month`, `sub`, `resource`, `downloads` | One `presigned_url` audit event with `action` `download` and status `200` or `302`, which are the responses that issue a URL. A bulk DRS request is one event. |
+| `downloads_<month>.tsv` | `month`, `sub`, `resource`, `downloads` | One `presigned_url` audit event with `action` `download` and status `200` or `302`, which are the responses that issue a URL. On Fence `16.0.0` or later, each file in a bulk download is one event. Older Fence writes one event for a whole bulk DRS request, and none for `POST /data/download/bulk`. |
 | `exports_<month>.tsv` | `month`, `sub`, `resource`, `destination`, `exports` | One `export_data` audit event with `type` `pfb_export`. Pelican records it after a successful PFB export. |
 
 Rules for all files:
