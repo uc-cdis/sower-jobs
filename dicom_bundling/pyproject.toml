@@ -1,0 +1,22 @@
+[project]
+name = "dicom-bundling"
+version = "0.1.0"
+description = "Sower job that zips each DICOM series in an S3 prefix and registers the zips in indexd"
+authors = [{name = "Center for Translational Data Science at the University of Chicago", email = "support@gen3.org"}]
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.35",
+    "pydicom>=3.0.2",
+    "requests",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "pytest-httpserver>=1.1",
+    "moto[s3]>=5.0",
+]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+pythonpath = ["."]

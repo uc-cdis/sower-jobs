@@ -288,6 +288,10 @@ Export sizes are limited to 250 megabytes and are stored under a user-unique S3 
 
 See [here](/metadata_delete_expired_objects/README.md).
 
+### DICOM Bundling
+
+Zips each DICOM series in an S3 bucket into one file, using S3 Batch Operations and a Lambda, and registers the zips in indexd with a few allow-listed DICOM header fields. See [here](/dicom_bundling/README.md).
+
 ### Kubernetes Secret
 
 The secret `sower-jobs-g3auto` should be setup automatically with Cloud Automation and contains a JSON blob with:
